@@ -30,7 +30,7 @@ function mount(W) {
   const grid = document.querySelector('#tab-settings .set-grid');
   if (!grid) return;
   const panel = document.createElement('div');
-  panel.className = 'panel bf-account';
+  panel.className = 'panel bf-account span2'; // full row: a third half-width panel leaves holes in the 2-column grid
   grid.prepend(panel);
   let error = '';
 
