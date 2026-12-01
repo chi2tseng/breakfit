@@ -47,6 +47,18 @@ npm.cmd run test:web     # build + 在隱藏視窗裡跑一遍 → selftest-out\
 網頁版跑的是同一份 renderer 與 `src/main/app.js`,`src/web/` 只是 Electron API 的瀏覽器替身;推上 `main` 由 `.github/workflows/pages.yml` 自動部署。
 The web build runs the same renderer pages and the same `src/main/app.js`; `src/web/` only stands in for the Electron APIs. Pushing to `main` deploys via `.github/workflows/pages.yml`.
 
+## 自己架(NAS / Docker):Google 登入，記錄存在自己的機器
+
+用 `docker-compose.yml` 起一個容器(先在旁邊建好 `data` 資料夾)，網站在 `:8790`。電腦、手機開同一個網址就是同一份記錄；記錄同時留在瀏覽器裡，斷線照樣能練，連上後自動同步。
+
+1. Google Cloud Console → API 和服務 → 憑證 → OAuth 用戶端 ID(網頁應用程式)，「已授權的 JavaScript 來源」填網站網址(例 `https://example.com:8443`；Google 登入只接受 HTTPS 或 localhost)。
+2. compose 填 `GOOGLE_CLIENT_ID`；只給自己用就把 Gmail 填進 `BREAKFIT_ALLOW`。
+3. 對外走 HTTPS(反向代理到 8790)。設定 →「帳號」登入。
+
+沒填 `GOOGLE_CLIENT_ID` 就不用登入，所有人共用 `data/data.json`(只適合區網)。每個帳號的記錄在 `data/users/<id>/data.json`，每天第一次寫入前留一份 `data-日期.bak.json`。重啟容器會抓最新版。
+
+Self-hosting: `docker-compose.yml` starts one container (create a `data` folder next to it first) that pulls this repo, builds the web version and serves it on `:8790`. With `GOOGLE_CLIENT_ID` set, people sign in with Google and each account has its own record under `data/users/`; without it there is no sign-in and one shared `data/data.json`. The record also stays in the browser, so it works offline and syncs when back online. `npm.cmd run serve` runs the same server locally; `npm.cmd run test:server` tests sign-in and sync in hidden windows.
+
 ## 資料位置 / Data
 
 - `%APPDATA%\BreakFit\data.json`(寫入時先寫 `.tmp` 再改名)

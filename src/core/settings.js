@@ -7,6 +7,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   activeWeekdays: [1, 2, 3, 4, 5], // 0 = 週日 … 6 = 週六
   demoSec: 8,
   showDemo: true, // false: the break skips every demo countdown + circuit preview (video still loops)
+  sound: true, // break chimes, countdown beeps and (web) the rest-end cue; false = silent breaks
   theme: 'dark', // 'dark' (green accent) | 'light' (orange accent)
   lang: 'zh', // 'zh' (繁中) | 'en' (English)
   breakView: 'pip', // how every break opens: 'pip' (small, on top, mouse-only) | 'window' | 'full'; the web build ignores it
@@ -49,6 +50,7 @@ function normalizeSettings(raw = {}) {
   s.notifyEmptySlots = !!s.notifyEmptySlots;
   s.autoLaunch = !!s.autoLaunch;
   s.showDemo = s.showDemo == null ? DEFAULT_SETTINGS.showDemo : !!s.showDemo;
+  s.sound = s.sound == null ? DEFAULT_SETTINGS.sound : !!s.sound;
   s.theme = s.theme === 'light' ? 'light' : 'dark';
   s.lang = s.lang === 'en' ? 'en' : 'zh';
   s.breakView = ['pip', 'window', 'full'].includes(s.breakView) ? s.breakView : 'pip';

@@ -10,9 +10,11 @@
     "test": "node --test",
     "selftest": "electron . --selftest",
     "fast": "electron . --fast",
-    "pack": "electron-packager . BreakFit --platform=win32 --arch=x64 --out=dist --overwrite --ignore=^/dist --ignore=^/selftest-out --ignore=^/test --ignore=^/web-dist --ignore=^/scripts --ignore=^/src/web --ignore=^/.github --asar.unpack=**/assets/clips/** --icon=assets/icon/icon.ico --ignore=^/assets/icon/concepts --ignore=^/assets/icon/make_icons",
+    "pack": "electron-packager . BreakFit --platform=win32 --arch=x64 --out=dist --overwrite --ignore=^/dist --ignore=^/selftest-out --ignore=^/test --ignore=^/web-dist --ignore=^/scripts --ignore=^/src/web --ignore=^/.github --ignore=^/server.mjs --ignore=^/docker-compose.yml --ignore=^/data --asar.unpack=**/assets/clips/** --icon=assets/icon/icon.ico --ignore=^/assets/icon/concepts --ignore=^/assets/icon/make_icons",
     "build:web": "node scripts/build-web.js",
-    "test:web": "node scripts/build-web.js && electron scripts/web-e2e.js"
+    "test:web": "node scripts/build-web.js && electron scripts/web-e2e.js",
+    "test:server": "electron scripts/server-e2e.js",
+    "serve": "node scripts/build-web.js && node server.mjs"
   },
   "dependencies": {
     "@fontsource-variable/noto-sans-tc": "^5.3.0",

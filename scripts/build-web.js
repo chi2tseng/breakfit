@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const OUT = path.join(ROOT, 'web-dist');
+const OUT = process.env.BF_WEB_OUT ? path.resolve(process.env.BF_WEB_OUT) : path.join(ROOT, 'web-dist');
 const rel = (p) => path.relative(ROOT, p).split(path.sep).join('/');
 
 // ---------- bundle ----------
@@ -115,6 +115,29 @@ function webPage(html, { name, fromRoot, scriptDir }) {
   return out;
 }
 
+// Home-screen app (PWA): manifest + iOS standalone tags on index.html, the manifest and the service
+// worker at the site root (both relative, so /breakfit/ and / work alike). The worker's asset cache
+// name carries a hash of the asset list (names + sizes): new or re-cut clips → a fresh cache.
+// Icons come from `py assets/icon/make_icons.py web` (copied with the other assets/icon files).
+function pwa(index, assetFiles) {
+  for (const f of ['icon-192.png', 'icon-512.png', 'icon-maskable-192.png', 'icon-maskable-512.png', 'apple-touch-icon.png']) {
+    if (!assetFiles.includes(`assets/icon/${f}`)) throw new Error(`assets/icon/${f} missing: run py assets/icon/make_icons.py web`);
+  }
+  copy(path.join(ROOT, 'src/web/manifest.webmanifest'), path.join(OUT, 'manifest.webmanifest'));
+  const version = require('crypto').createHash('sha1')
+    .update(assetFiles.map((f) => `${f}:${fs.statSync(path.join(ROOT, f)).size}`).join('\n')).digest('hex').slice(0, 10);
+  const sw = fs.readFileSync(path.join(ROOT, 'src/web/sw.js'), 'utf8').replace('__ASSET_VERSION__', version);
+  fs.writeFileSync(path.join(OUT, 'sw.js'), sw);
+  return index.replace('</head>', [
+    '<link rel="manifest" href="manifest.webmanifest">',
+    '<link rel="apple-touch-icon" href="assets/icon/apple-touch-icon.png">',
+    '<meta name="mobile-web-app-capable" content="yes">',
+    '<meta name="apple-mobile-web-app-capable" content="yes">',
+    '<meta name="apple-mobile-web-app-title" content="BreakFit">',
+    '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
+    '</head>'].join('\n'));
+}
+
 function build() {
   fs.rmSync(OUT, { recursive: true, force: true });
   fs.mkdirSync(OUT, { recursive: true });
@@ -147,8 +170,13 @@ function build() {
   // index.html = the main window, served from the site root
   const main = fs.readFileSync(path.join(R, 'main.html'), 'utf8');
   let index = webPage(main, { name: 'main', fromRoot: '', scriptDir: 'src/renderer/' });
+  // self-hosted sign-in (src/web/account.js): Google Identity Services, on the top page only
+  index = index.replace("script-src 'self';", "script-src 'self' https://accounts.google.com/gsi/client; frame-src 'self' https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/;")
+    .replace("style-src 'self' 'unsafe-inline';", "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style;");
+  if (!index.includes('accounts.google.com/gsi/style')) throw new Error('index.html: CSP not patched for Google sign-in');
   index = index.replace('initial-scale=1">', 'initial-scale=1, viewport-fit=cover">')
     .replace('</head>', '<link rel="icon" href="assets/icon/icon-256.png">\n</head>');
+  index = pwa(index, assetFiles);
   fs.writeFileSync(path.join(OUT, 'index.html'), index);
 
   for (const f of assetFiles) copy(path.join(ROOT, f), path.join(OUT, f));

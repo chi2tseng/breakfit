@@ -207,6 +207,18 @@ dialog title `結束訓練？`, no body line (leaving never fails the day by its
 Leave and skip dialogs: title and buttons only. A body line appears only for a consequence, in red
 (`離開 = 今天不合格`, `跳過 = 今天不合格`).
 
+**Web build on a phone (`src/web/overlay.css`).** Portrait: the clip edge to edge at the top (below
+the status-bar inset, 16:9 of the width, no radius), the mode tag and 離開 (44 px frosted circle,
+icon only) float on it, the progress line runs along its bottom edge; the panel below keeps slots
+A–F; rest / round rest / timed put one big ring (8–12rem, as much as the height allows; number at
+`--o-hero` once the ring is ≥ 9.5rem) centred, the 上一組 stepper as one row under it; actions at the
+bottom above `safe-area-inset-bottom`, secondary beside the primary from 380 px wide. Landscape
+(≤ 559 tall): clip left, a 22rem panel right, title2 titles, 7rem ring, the secondary as a 56 px icon
+circle; nothing scrolls. Keycaps are hidden on touch (`pointer: coarse`) and on every phone layout.
+Safe-area insets reach the iframe as `--bf-safe-*` from the top page (`src/web/host.js`). Web only:
+Screen Wake Lock while a break is open; the last 3 s of a rest tick softly and its end is a beep +
+`navigator.vibrate`; `設定 → 提示音` (`settings.sound`, both hosts) silences every break sound.
+
 ### 4a. Windowed overlay (`settings.breakView = 'window'`, SPEC §5a)
 
 Same page, `html[data-view="window"]` (set from `?view=` at load, then live from main). Top bar
@@ -315,6 +327,7 @@ follow Windows display scaling too; 965×940 at 150 % = 643×627 CSS px):
 | window < 720 | player modal padding 16 |
 | window < 560 | player one column (video above the tips); the modal scrolls, `overscroll-behavior: contain` |
 | window ≤ 600 (web build only, `src/web/main.css`) | the sidebar becomes a bottom tab bar (3 tabs + pause / notification, icons, active = accent icon, `safe-area-inset-bottom` padding); the pause menu opens above its button; the sticky head gets `safe-area-inset-top` |
+| window ≤ 600, or ≤ 500 tall (phone, web build, `src/web/main.css` + `main.js` `PHONE`) | 今天's hero is **today's menu** (`#todayMenu`, one raised surface): 72 px progress ring (one accent, `--track`) + `7 / 25 組` (done count title2) + `schedule 14:00 還有 25 分`; then one row per unit: 80×45 clip thumbnail (tap = player), name (body) over its target (subheadline muted), `2/5` (subheadline; accent when complete), `check_circle` / `radio_button_unchecked`. Day passed / over / paused: the state word (title2) + `25 / 25 組` instead of the next break. Rest / off: state word (largeTitle), when training resumes (title3 accent), its title. The clip hero and the day line are hidden; library = 2 columns. Tab bar items = 24 px icon over a footnote label (active = accent, 600); the dock items use short labels (`暫停` / `通知`). Portrait: the page actions leave the head for one bar above the tab bar (`#cta`, 今天 only): `完整訓練` secondary + `現在就休息` primary (50 px); nothing owed → 完整訓練 is the primary. Landscape (> 600 wide, ≤ 500 tall): an 80 px side rail with labels, page head 64, title2. 記錄 adds `本週` (7 × 40 px day circles, calendar fills) and a totals card: `合格天數` `總組數` `總次數` (title2 values) + `單組最多` per move (`src/core/totals.js`) |
 | content < 480 (phone, web build) | gutter 16, surface padding 12, page title → title2, page action drops under the title, 今天 hero one column (clip above the text), 記錄 stats wrap under the streak, calendar cells 44 px date only (colour = status, % stays in the detail), month label short (`Sep 2026`), segmented controls in a field span it, weekday toggles 30 px, menu table puts the name above its controls (`52 12 52 20 52 1fr 32`) |
 
 - **Page head:** sticky frosted bar, `min-height` 88, full-bleed (`.tab > :not(.page-head)` get

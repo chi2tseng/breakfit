@@ -6,3 +6,5 @@ _*.cjs
 # Apple HIG source text is Apple's copyrighted documentation — kept locally only
 docs/hig/*.txt
 web-dist/
+
+/data/

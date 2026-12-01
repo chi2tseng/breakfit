@@ -38,18 +38,135 @@ body { padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
 .page-head { padding-top: calc(12px + env(safe-area-inset-top)); }
 #content { scroll-padding-top: calc(104px + env(safe-area-inset-top)); }
 
-/* Phone (≤ 600 px): the sidebar becomes a bottom tab bar (the phone idiom) so content gets the
-   full width; the pause / notification controls sit in the same row. */
+/* ---------- phone (web build): a fitness app, not the desktop page reflowed (DESIGN.md §5 phone) ----------
+   Portrait (≤ 600 wide): bottom tab bar with labels, the page's actions in one thumb-reach bar above
+   it (#cta, 今天 only). Portrait and landscape phones (≤ 500 tall): 今天's hero is today's menu
+   (#todayMenu, main.js) instead of the clip + day line; 記錄 adds this week + totals. */
+#todayMenu, #cta, #week, #totals { display: none; }
+.nav-short { display: none; }
+
 @media (max-width: 600px) {
   body { flex-direction: column-reverse; }
   #content { min-height: 0; scroll-padding-top: calc(160px + env(safe-area-inset-top)); }
+  /* tab bar: icon over a footnote label, active = accent (iOS) */
   #side {
     width: auto; flex: none; flex-direction: row; align-items: stretch; gap: 0;
-    padding: 0 8px env(safe-area-inset-bottom);
+    padding: 0 4px env(safe-area-inset-bottom);
     border-right: 0; border-top: 1px solid var(--hairline);
   }
   #side .brand { display: none; }
   .bf-dock { display: contents; }
-  #side .nav-item { flex: 1; height: 56px; justify-content: center; padding: 0; border-radius: 0; }
+  #side .nav-item {
+    flex: 1 1 0; min-width: 0; height: 54px; flex-direction: column; justify-content: center; gap: 2px;
+    padding: 2px 0 0; border-radius: 0; color: var(--muted); font: var(--t-footnote); letter-spacing: var(--tr-13);
+  }
   #side .nav-item, #side .nav-item:hover, #side .nav-item.active { background: transparent; }
+  #side .nav-item .ms { font-size: 24px; color: inherit; }
+  #side .nav-item.active { color: var(--accent-text); font: var(--t-footnote-em); letter-spacing: var(--tr-13); }
+  #side .nav-label { display: block; }
+  #side .bf-dock .nav-label { display: none; }
+  #side .bf-dock .nav-short { display: block; }
+  #side .bf-dock .bf-on { color: var(--accent-text); }
+
+  /* the one action bar: 完整訓練 (secondary) + 現在就休息 (the primary, takes the rest) */
+  #cta { display: flex; flex: none; gap: 12px; padding: 8px 16px; background: var(--bg); }
+  body:not([data-tab="today"]) #cta { display: none; }
+  #cta .btn { height: 50px; padding: 0 18px; }
+  #cta .btn.primary { flex: 1 1 auto; min-width: 0; }
+  #tab-today .head-actions { display: none; }
+}
+
+@media (max-width: 600px), (max-height: 500px) {
+  #hero, #dayLine { display: none; }
+  #todayMenu { display: block; margin-bottom: 32px; }
+  #week, #totals { display: block; }
+
+  /* 今天: ring + next break, then the menu rows */
+  .m-head { display: flex; align-items: center; gap: 16px; }
+  .m-ring { position: relative; flex: none; width: 72px; height: 72px; }
+  .m-ring svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); }
+  .m-ring .track { stroke: var(--track); }
+  .m-ring .bar { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset 0.4s; }
+  .m-ring .ms { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 26px; color: var(--muted); }
+  .today-menu.pass .m-ring .ms { color: var(--accent-text); }
+  .m-htext { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .m-big, .m-prog { color: var(--muted); white-space: nowrap; }
+  .m-big b { font: var(--t-title2); letter-spacing: var(--tr-display); color: var(--text); }
+  .m-prog b { font: var(--t-headline); letter-spacing: var(--tr-17); color: var(--text); }
+  .m-word { font: var(--t-title2); letter-spacing: var(--tr-display); }
+  .m-next { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .m-next .ms { color: var(--muted); }
+  .m-time { font: var(--t-headline); letter-spacing: var(--tr-17); white-space: nowrap; }
+  .m-in { color: var(--accent-text); white-space: nowrap; }
+  .m-rows { margin-top: 16px; }
+  .m-row {
+    display: grid; grid-template-columns: 80px minmax(0, 1fr) auto 24px; align-items: center; column-gap: 12px;
+    padding: 10px 0; border-top: 1px solid var(--line-soft); cursor: pointer;
+  }
+  .m-row:last-child { padding-bottom: 0; }
+  .m-thumb { width: 80px; height: 45px; padding: 0; border: 0; border-radius: var(--r-md); background: var(--surface-2); cursor: pointer; transition: transform 0.1s; }
+  .m-row:active .m-thumb { transform: var(--press); }
+  .m-thumb .ph { background: var(--surface-2); padding: 0; }
+  .m-thumb .ph .ms { font-size: 20px; }
+  .m-thumb .ph .ph-name { display: none; }
+  .m-text { min-width: 0; display: flex; flex-direction: column; }
+  .m-name { font-feature-settings: "ss03"; }
+  .m-sub { font: var(--t-subhead); letter-spacing: var(--tr-15); color: var(--muted); }
+  .m-count { font: var(--t-subhead); letter-spacing: var(--tr-15); color: var(--muted); white-space: nowrap; }
+  .m-row.full .m-count { color: var(--accent-text); }
+  .m-check { font-size: 24px; color: var(--muted); }
+  .m-row.full .m-check { color: var(--accent-text); }
+  /* rest / off day: the state, then when training starts again */
+  .m-state { font: var(--t-large); letter-spacing: var(--tr-display); }
+  .m-when { margin-top: 8px; font: var(--t-title3); letter-spacing: var(--tr-display); color: var(--accent-text); }
+  .m-title { margin-top: 4px; font: var(--t-headline); letter-spacing: var(--tr-17); }
+
+  /* library: a compact 2-column grid of thumbnails */
+  .lib-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 16px 12px; }
+  .lib-card .n { margin-top: 6px; }
+
+  /* 記錄: this week (on the ground) + the totals card */
+  #week { margin-bottom: 16px; }
+  #week .panel-head { min-height: 0; margin-bottom: 8px; }
+  .wk-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .wk { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+  .wk-d { font: var(--t-subhead-em); letter-spacing: var(--tr-15); color: var(--muted); }
+  .wk-n {
+    width: 40px; height: 40px; border-radius: 50%; corner-shape: round;
+    display: flex; align-items: center; justify-content: center;
+    font: var(--t-subhead-em); letter-spacing: var(--tr-15); color: var(--muted);
+  }
+  .wk.today .wk-d { color: var(--text); }
+  .wk.pass .wk-n { background: var(--accent-fill); color: var(--accent-ink); }
+  .wk.fail .wk-n { background: var(--fail-soft); color: var(--fail-on-soft); }
+  .wk.pending .wk-n { box-shadow: inset 0 0 0 2px var(--accent-line); color: var(--text); }
+  #totals { margin-bottom: 24px; }
+  .tot-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .tot { display: flex; flex-direction: column; min-width: 0; }
+  .tot-v { font: var(--t-title2); letter-spacing: var(--tr-display); white-space: nowrap; }
+  .tot-k { font: var(--t-subhead); letter-spacing: var(--tr-15); color: var(--muted); white-space: nowrap; }
+  .best { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
+  .best h3 { margin-bottom: 8px; font: var(--t-headline); letter-spacing: var(--tr-17); }
+  .best-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+  .best-i { display: flex; flex-direction: column; min-width: 0; }
+  .best-n { font: var(--t-subhead); letter-spacing: var(--tr-15); color: var(--muted); font-feature-settings: "ss03"; }
+  .best-v { font: var(--t-headline); letter-spacing: var(--tr-17); }
+}
+
+/* Landscape phone (short, wider than the tab-bar breakpoint): a slim side rail with labels and a
+   shorter page head; the page actions stay in the head. */
+@media (min-width: 601px) and (max-height: 500px) {
+  #side { width: 80px; padding: calc(8px + env(safe-area-inset-top)) 6px 8px; gap: 2px; }
+  #side .brand { display: none; }
+  #side .nav-item {
+    height: 56px; flex: none; flex-direction: column; justify-content: center; gap: 2px; padding: 0;
+    color: var(--muted); font: var(--t-footnote); letter-spacing: var(--tr-13);
+  }
+  #side .nav-item .ms { font-size: 24px; color: inherit; }
+  #side .nav-item.active { color: var(--accent-text); font: var(--t-footnote-em); letter-spacing: var(--tr-13); }
+  #side .nav-label { display: block; }
+  #side .bf-dock .nav-label { display: none; }
+  #side .bf-dock .nav-short { display: block; }
+  .page-head { min-height: 64px; padding-bottom: 8px; }
+  .page-head h1 { font: var(--t-title2); letter-spacing: var(--tr-display); }
 }

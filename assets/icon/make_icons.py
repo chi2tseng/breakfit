@@ -2,6 +2,7 @@
 
 py assets/icon/make_icons.py            -> final assets for CHOSEN concept
 py assets/icon/make_icons.py concepts   -> assets/icon/concepts.png comparison sheet
+py assets/icon/make_icons.py web        -> PWA / home-screen icons for the web build (192, 512, maskable, apple-touch)
 Coordinates are on a 1024 grid. Sizes <= 32 px use the thicker 'small' glyph (tray + small ICO frames).
 """
 import math
@@ -122,8 +123,22 @@ def squircle(a, cx=512, cy=512, n=5.0, N=720):
     return pts
 
 
+def scale_shapes(shapes, f, cx=512, cy=512):
+    out = []
+    for s in shapes:
+        if s[0] == 'circle':
+            out.append(('circle', cx + (s[1] - cx) * f, cy + (s[2] - cy) * f, s[3] * f))
+        elif s[0] == 'ring':
+            out.append(('ring', cx + (s[1] - cx) * f, cy + (s[2] - cy) * f, s[3] * f, s[4] * f))
+        else:
+            out.append(('line', cx + (s[1] - cx) * f, cy + (s[2] - cy) * f, cx + (s[3] - cx) * f, cy + (s[4] - cy) * f, s[5] * f))
+    return out
+
+
 # ---------- raster ----------
-def render(size, concept, paused=False, tile_a=None):
+def render(size, concept, paused=False, tile_a=None, full=False, glyph_scale=1.0):
+    """full: the gradient fills the whole square (maskable / apple-touch: the OS cuts its own shape);
+    glyph_scale shrinks the glyph about the centre (the maskable safe zone)."""
     c = CONCEPTS[concept]
     small = size <= 32
     shapes = c['small'] if small else c['big']
@@ -135,8 +150,11 @@ def render(size, concept, paused=False, tile_a=None):
     W = size * ss
     k = W / 1024
 
-    mask = Image.new('L', (W, W), 0)
-    ImageDraw.Draw(mask).polygon([(x * k, y * k) for x, y in squircle(tile_a)], fill=255)
+    mask = Image.new('L', (W, W), 255 if full else 0)
+    if not full:
+        ImageDraw.Draw(mask).polygon([(x * k, y * k) for x, y in squircle(tile_a)], fill=255)
+    if glyph_scale != 1.0:
+        shapes = scale_shapes(shapes, glyph_scale)
     grad = Image.new('RGB', (1, 256))
     for y in range(256):
         t = y / 255
@@ -256,5 +274,17 @@ def final(concept=CHOSEN):
     print('wrote final assets for concept', concept)
 
 
+def web(concept=CHOSEN):
+    """Web build (scripts/build-web.js copies assets/icon/*.png): the app icon's own tile for "any",
+    full-bleed tiles for "maskable" (glyph inside the 80 % safe circle) and iOS (no alpha)."""
+    render(192, concept).save(os.path.join(HERE, 'icon-192.png'))
+    render(512, concept).save(os.path.join(HERE, 'icon-512.png'))
+    for s in (192, 512):
+        render(s, concept, full=True, glyph_scale=0.8).save(os.path.join(HERE, 'icon-maskable-%d.png' % s))
+    render(180, concept, full=True, glyph_scale=0.9).convert('RGB').save(os.path.join(HERE, 'apple-touch-icon.png'))
+    print('wrote web icons for concept', concept)
+
+
 if __name__ == '__main__':
-    sheet() if 'concepts' in sys.argv[1:] else final()
+    arg = sys.argv[1:]
+    sheet() if 'concepts' in arg else web() if 'web' in arg else final()

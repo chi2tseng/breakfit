@@ -1,21 +1,146 @@
-/* Web build only: the break overlay on a phone / portrait window (the desktop overlay is always a
-   landscape monitor). Video on top, the same panel below; tokens from base.css / overlay.css. */
-@media (max-width: 719px), (max-aspect-ratio: 1/1) {
-  html { font-size: 16px; }
-  :root { --vw: calc(100vw - 2rem); --pw: calc(100vw - 2rem); }
-  #top { grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; padding: env(safe-area-inset-top) 1rem 0; height: calc(4rem + env(safe-area-inset-top)); }
-  #stage {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(26rem, 1fr);
-    row-gap: 1.5rem;
-    align-content: start;
-    padding: 0 1rem max(1rem, env(safe-area-inset-bottom));
-    overflow-y: auto;
-  }
-  .vbox { width: 100%; height: auto; }
-  #panel { height: auto; }
-  .modal-card { width: auto; max-width: calc(100vw - 2rem); }
+/* Web build only: the break overlay on a phone (the desktop overlay is always a landscape monitor).
+   Tokens from base.css / overlay.css; no colour literals. The overlay is an iframe, so the top page
+   hands it the safe-area insets as --bf-safe-* (src/web/host.js); env() is the fallback. */
+:root {
+  --sa-t: var(--bf-safe-top, env(safe-area-inset-top, 0px));
+  --sa-r: var(--bf-safe-right, env(safe-area-inset-right, 0px));
+  --sa-b: var(--bf-safe-bottom, env(safe-area-inset-bottom, 0px));
+  --sa-l: var(--bf-safe-left, env(safe-area-inset-left, 0px));
 }
 
 /* the web overlay is an in-page layer: no window to shrink or minimize */
 .vbtn, #minBtn { display: none !important; }
+
+/* Touch screens have no Space / Esc: no keycaps (the desktop app keeps them). */
+@media (pointer: coarse) { kbd { display: none !important; } }
+
+/* ---------- phone portrait (and any portrait / narrow window) ----------
+   The clip edge to edge at the top (under the status bar inset), the window chrome floating on it
+   (mode tag, 離開 as a 44 px frosted circle), the progress line along the clip's bottom edge; below,
+   the same panel slots A–F with big numerals, the actions at the bottom above the home indicator. */
+@media (max-width: 719px), (max-aspect-ratio: 1/1) {
+  html { font-size: 16px; --clip-h: calc(100vw * 9 / 16); --room: calc(100vh - var(--clip-h) - var(--sa-t) - var(--sa-b)); }
+  kbd { display: none !important; }
+
+  #top {
+    position: fixed; z-index: 3; top: var(--sa-t); left: 0; right: 0; height: 3.75rem;
+    display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+    padding: 0 0.75rem; pointer-events: none;
+  }
+  #top .btn, #top .mode-tag { pointer-events: auto; }
+  .top-l { gap: 0.5rem; }
+  .slot-badge { display: none; }
+  .mode-tag { background: var(--bar-bg); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+  .top-prog {
+    position: fixed; left: 0; right: 0; top: calc(var(--sa-t) + var(--clip-h) - 0.25rem); height: 0.25rem;
+    border-radius: 0; background: var(--track);
+  }
+  #progFill { background: var(--accent); }
+  #leaveBtn {
+    width: 2.75rem; min-width: 2.75rem; height: 2.75rem; padding: 0; border-radius: 50%;
+    background: var(--bar-bg); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+  }
+  #leaveBtn [data-i18n] { display: none; }
+
+  #stage {
+    flex: 1; min-height: 0; display: flex; flex-direction: column;
+    padding: var(--sa-t) 0 0; overflow-y: auto; overscroll-behavior: contain;
+  }
+  .vbox { flex: none; width: 100%; height: var(--clip-h); display: block; }
+  .vbox .clip { width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; }
+  .vcover { inset: 0; top: 0; translate: none; aspect-ratio: auto; border-radius: 0; }
+
+  #panel {
+    flex: 1 0 auto; height: auto; min-height: 0; display: flex; flex-direction: column; gap: 1.25rem;
+    padding: 1.25rem calc(1.25rem + var(--sa-r)) calc(1rem + var(--sa-b)) calc(1.25rem + var(--sa-l));
+  }
+  #panel > * { flex: none; }
+  #panel > .p-body { flex: 1 0 auto; overflow: visible; }
+  .p-head { grid-template-rows: 2rem minmax(3rem, auto) 1.625rem; row-gap: 0.375rem; }
+  .p-title.wrap { white-space: normal; overflow: visible; text-overflow: clip; text-wrap: balance; }
+
+  /* the main timer: one big ring, centred; the 上一組 stepper is one row under it (label | − n +) */
+  .ring { container-type: size; }
+  #panel:is([data-kind="rest"], [data-kind="roundRest"], [data-kind="timed"]) .hrow { flex-direction: column; align-items: stretch; gap: 1rem; }
+  #panel:is([data-kind="rest"], [data-kind="roundRest"]) .ring { align-self: center; width: clamp(8rem, calc(var(--room) - var(--rest-fixed, 24.5rem)), 12rem); height: clamp(8rem, calc(var(--room) - var(--rest-fixed, 24.5rem)), 12rem); }
+  #panel[data-kind="timed"] .ring { align-self: center; width: clamp(8rem, calc(var(--room) - 20rem), 12rem); height: clamp(8rem, calc(var(--room) - 20rem), 12rem); }
+  #panel[data-kind="timed"] .move-dots { justify-content: center; }
+  .adjust { flex-direction: row; align-items: center; justify-content: space-between; gap: 1rem; }
+
+  /* actions: the secondary above the primary; side by side once both labels fit */
+  .p-foot { grid-template-rows: none; grid-auto-rows: 3.5rem; row-gap: 0.75rem; }
+  .p-sec:empty { display: none; }
+}
+@media (min-width: 380px) and (max-width: 719px), (min-width: 380px) and (max-aspect-ratio: 1/1) {
+  .p-foot { display: flex; gap: 0.75rem; }
+  .p-sec { flex: none; }
+  .p-sec .btn { width: auto; padding: 0 1.25rem; }
+  .p-pri { flex: 1 1 0; min-width: 0; }
+  .p-foot .btn .cd { right: 1rem; }
+  html { --rest-fixed: 20.5rem; } /* one action row instead of two */
+}
+/* narrow phones (< 380 px): still one action row — the secondary shrinks to a 56 px icon circle */
+@media (max-width: 379px) {
+  .p-foot { display: flex; gap: 0.75rem; }
+  .p-sec { flex: none; }
+  .p-sec .btn { width: 3.5rem; padding: 0; }
+  .p-sec .btn .lb { display: none; }
+  .p-pri { flex: 1 1 0; min-width: 0; }
+  html { --rest-fixed: 20.5rem; }
+}
+/* a ring with room: the number at the hero size (3-digit round rests keep the ring size) */
+@container (min-width: 9.5rem) {
+  .ring:not(.wide) .num { font: var(--o-hero); letter-spacing: var(--tr-display); }
+}
+
+/* ---------- phone landscape: clip left, controls right, nothing scrolls ---------- */
+@media (min-aspect-ratio: 1/1) and (max-height: 559px) {
+  html { font-size: 16px; --pw: 22rem; }
+  kbd { display: none !important; }
+
+  #top {
+    position: fixed; z-index: 3; top: 0; left: var(--sa-l); right: calc(var(--pw) + var(--sa-r)); height: 4rem;
+    display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0 1.25rem;
+    pointer-events: none;
+  }
+  #top .btn, #top .mode-tag { pointer-events: auto; }
+  .slot-badge { display: none; }
+  .mode-tag { background: var(--bar-bg); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+  .top-prog {
+    position: fixed; left: calc(var(--sa-l) + 0.75rem); right: calc(var(--pw) + var(--sa-r) + 0.75rem); bottom: 0.5rem;
+    height: 0.25rem;
+  }
+  #leaveBtn {
+    width: 2.75rem; min-width: 2.75rem; height: 2.75rem; padding: 0; border-radius: 50%;
+    background: var(--bar-bg); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+  }
+  #leaveBtn [data-i18n] { display: none; }
+
+  #stage {
+    flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--pw); grid-template-rows: minmax(0, 1fr);
+    column-gap: 0; justify-content: stretch; align-content: stretch;
+    padding: 0 var(--sa-r) 0 var(--sa-l); overflow: hidden;
+  }
+  .vbox { width: 100%; height: 100%; padding: 0.75rem; display: flex; align-items: center; justify-content: center; }
+  .vbox .clip { width: 100%; max-height: 100%; height: auto; aspect-ratio: 16 / 9; }
+  .vcover { left: 0.75rem; right: 0.75rem; }
+
+  #panel {
+    height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 0.75rem;
+    padding: 1rem 1.25rem 1rem 0.5rem; overflow: hidden;
+  }
+  #panel > * { flex: none; }
+  #panel > .p-body { flex: 1 1 auto; min-height: 0; }
+  .p-head { grid-template-rows: 2rem auto 1.625rem; row-gap: 0.25rem; }
+  .p-title { font: var(--o-title2); align-self: center; }
+  .ring { width: 7rem; height: 7rem; }
+  .hrow { gap: 1rem; }
+  .p-foot { display: flex; gap: 0.75rem; grid-template-rows: none; }
+  .p-sec:empty { display: none; }
+  .p-sec { flex: none; }
+  .p-pri { flex: 1 1 0; min-width: 0; }
+  /* the secondary as a 56 px icon circle (its name stays the tooltip / accessible name) */
+  .p-sec .btn { width: 3.5rem; padding: 0; }
+  .p-sec .btn .lb { display: none; }
+  #panel.menu .plan li { flex-basis: 2rem; }
+}

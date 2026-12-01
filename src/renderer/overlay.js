@@ -55,7 +55,7 @@ const metaHTML = (...parts) => parts.filter(Boolean).map((p) => `<span>${p}</spa
 // ---------- sound (WebAudio, no files) ----------
 let ac = null;
 function tone(freq, dur, when = 0, vol = 0.18) {
-  if (!P || P.selftest) return;
+  if (!P || P.selftest || P.sound === false) return; // 設定 → 提示音 off: silent breaks
   try {
     ac = ac || new AudioContext();
     const o = ac.createOscillator();
@@ -76,6 +76,21 @@ const chime = () => { tone(660, 0.14); tone(990, 0.22, 0.13); };
 // Stretching is calm: a soft low note per step, a gentle two-note cue when it is time to switch sides.
 const softCue = () => tone(523, 0.35, 0, 0.08);
 const sideCue = () => { tone(440, 0.3, 0, 0.08); tone(587, 0.4, 0.2, 0.08); };
+// Web build on a phone (src/web/host.js marks <html data-host>): the last 3 s of a rest tick softly and
+// its end is one clear beep + a buzz, so the phone can lie on the floor. The desktop keeps its beeps.
+const WEB = document.documentElement.dataset.host === 'web';
+const restTick = () => tone(1320, 0.05, 0, 0.07);
+function restEndCue() {
+  tone(880, 0.32, 0, 0.24);
+  try { if (P && P.sound !== false && !P.selftest && navigator.vibrate) navigator.vibrate([180, 90, 180]); } catch (_) { /* no vibration motor / not allowed */ }
+}
+// iOS / Android start an AudioContext suspended until a tap: create / resume it on the first ones.
+if (WEB) {
+  addEventListener('pointerdown', () => {
+    if (!P || P.selftest || P.sound === false) return;
+    try { ac = ac || new AudioContext(); if (ac.state === 'suspended') ac.resume().catch(() => {}); } catch (_) { /* no audio */ }
+  }, { capture: true });
+}
 
 // ---------- step plan ----------
 function nextRef(it) {
@@ -199,8 +214,8 @@ function fitTitle() {
   delete el.dataset.lintWrap;
   if (el.scrollWidth > el.clientWidth + 1) el.classList.add('fit2');
   if (el.scrollWidth > el.clientWidth + 1) { el.classList.remove('fit2'); el.classList.add('fit3'); }
-  // a narrow window / PIP: still too wide at title3 → two lines (the only title that may wrap)
-  if (el.scrollWidth > el.clientWidth + 1 && document.documentElement.dataset.view !== 'full') {
+  // a narrow window / PIP / a phone (web): still too wide at title3 → two lines (the only title that may wrap)
+  if (el.scrollWidth > el.clientWidth + 1 && (document.documentElement.dataset.view !== 'full' || WEB)) {
     el.classList.add('wrap');
     el.dataset.lintWrap = '';
   }
@@ -666,7 +681,8 @@ function next() {
   st.duration = durFor(s);
   st.remaining = st.duration;
   st.elapsed = 0;
-  if (!STRETCH_KINDS.has(s.kind)) chime();
+  if (st.quiet) st.quiet = false; // the rest-end cue just played (web)
+  else if (!STRETCH_KINDS.has(s.kind)) chime();
   else if (s.side === 'left' && prev && prev.move === s.move && prev.side === 'right') sideCue(); // first step of the left side
   else softCue();
   render();
@@ -764,8 +780,13 @@ setInterval(() => {
     st.remaining -= dt;
     const a = Math.ceil(before);
     const b = Math.ceil(st.remaining);
-    if (b < a && b >= 1 && b <= 3) beep();
-    if (st.remaining <= 0) { onTimeout(); return; }
+    const rest = WEB && st.phase === 'step' && /^(rest|roundRest)$/.test(cur().kind);
+    if (b < a && b >= 1 && b <= 3) (rest ? restTick : beep)();
+    if (st.remaining <= 0) {
+      if (rest) { restEndCue(); st.quiet = true; }
+      onTimeout();
+      return;
+    }
   } else {
     st.elapsed += dt;
   }

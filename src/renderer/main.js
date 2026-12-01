@@ -12,6 +12,10 @@ const rangeFill = (el) => el.style.setProperty('--p', `${((el.value - el.min) / 
 const t = (key, vars) => I18N.t(window.LANG, key, vars);
 const WD = () => I18N.weekdays(window.LANG);
 const CYCLE_KEY = { d1: 'd1', d2: 'd2', d3: 'd3', rest: 'rest' };
+// Web build (src/web/host.js sets this before any page script): the phone layout's extra pieces
+// (今天 menu, thumb-reach action bar, 記錄 week + totals) exist only there; the desktop app never builds them.
+const WEB = document.documentElement.dataset.host === 'web';
+const PHONE = WEB ? matchMedia('(max-width: 600px), (max-height: 500px)') : null; // = the phone breakpoints in src/web/main.css (portrait, landscape)
 const SLOT_TXT = (st) => (st === 'pending' ? '' : st === 'empty' ? '—' : t(`slot_${st}`));
 const DAY_TXT = (st) => t(`day_${st}`);
 
@@ -103,9 +107,116 @@ function renderToday() {
   $('#workoutBtn').disabled = S.breakActive;
   if (S.breakActive) closeWorkout();
   else if (!$('#workout').hidden) renderWorkout();
-  renderHero();
+  if (!PHONE || !PHONE.matches) renderHero(); // a phone shows the menu instead (no hidden clip downloading)
   renderLine();
   renderLibrary();
+  if (WEB) { renderMenu(); renderCta(); }
+}
+
+// ---------- 今天 on a phone (web build, DESIGN.md §5 phone) ----------
+// The hero is today's menu: a progress ring + the next break, then one row per exercise (clip
+// thumbnail, name, target, sets done / total, a done check). Rest / off day: the directive words
+// only. The page's two actions move to a bar above the tab bar (#cta), one primary.
+const nf = (n) => new Intl.NumberFormat(I18N.locale(window.LANG)).format(n);
+function ringSvg(frac) {
+  const c = 2 * Math.PI * 42;
+  return `<svg viewBox="0 0 100 100" aria-hidden="true"><circle class="track" cx="50" cy="50" r="42" fill="none" stroke-width="12"/><circle class="bar" cx="50" cy="50" r="42" fill="none" stroke-width="12" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${(c * (1 - Math.max(0, Math.min(1, frac)))).toFixed(2)}"/></svg>`;
+}
+function menuSub(r) {
+  return r.type === 'reps' ? t(r.item.perSide ? 'perSideReps' : 'repsN', { r: repRange(r.item) }) : itemMeta(r.item);
+}
+function renderMenu() {
+  const box = $('#todayMenu');
+  const d = S.day;
+  const word = d.planDay === 'rest' ? t('heroRest')
+    : d.planDay === 'off' ? t('noTraining')
+      : d.paused ? t('pausedTillTomorrow')
+        : d.status === 'pass' ? t('allDone') : t('dayOver');
+  if (!S.dayTitle) { // rest / off day: say so, and when training starts again
+    const nt = S.nextTraining;
+    const when = nt ? (nt.tomorrow ? t('tomorrowAt', { t: nt.time }) : t('dayAt', { d: fmtKey(nt.key), t: nt.time })) : '';
+    box.className = 'panel today-menu rest';
+    box.innerHTML = `<div class="m-state">${esc(word)}</div>${nt ? `<div class="m-when">${esc(when)}</div><div class="m-title">${esc(nt.title)}</div>` : ''}`;
+    box.dataset.sig = '';
+    return;
+  }
+  const up = S.upNext;
+  const pass = d.status === 'pass';
+  const frac = pass ? 1 : S.total ? S.done / S.total : 0;
+  const prog = esc(t('progressOf', { a: '\u0001', b: S.total })).replace('\u0001', `<b>${S.done}</b>`);
+  const head = up
+    ? `<div class="m-big">${prog}</div><div class="m-next">${ICON('schedule')}<span class="m-time">${up.time}</span><span class="m-in" id="menuIn"></span>${up.isLast ? `<span class="pill fail">${t('lastBreak')}</span>` : ''}</div>`
+    : `<div class="m-word">${esc(word)}</div><div class="m-prog">${prog}</div>`;
+  const rows = (S.menu || []).map((r, i) => {
+    const full = r.done >= r.target;
+    const count = r.type === 'stretch' ? '' : `${r.done}/${r.target}`;
+    return `<div class="m-row ${full ? 'full' : ''}" data-i="${i}">
+      <button type="button" class="clip m-thumb" aria-label="${esc(r.name)}"></button>
+      <div class="m-text"><span class="m-name">${esc(r.name)}</span><span class="m-sub">${esc(menuSub(r))}</span></div>
+      <span class="m-count">${count}</span>${ICON(full ? 'check_circle' : 'radio_button_unchecked', `m-check ${full ? 'fill' : ''}`)}</div>`;
+  }).join('');
+  box.className = `panel today-menu ${pass ? 'pass' : ''}`;
+  // rows are rebuilt only when they change, so the thumbnails' videos are not reloaded every second
+  const sig = `${window.LANG}|${(S.menu || []).map((r) => `${r.id}:${r.name}:${r.done}/${r.target}:${r.clipUrl}`).join()}`;
+  if (box.dataset.sig !== sig || !$('.m-head', box)) {
+    box.innerHTML = `<div class="m-head"><div class="m-ring">${ringSvg(frac)}${ICON(pass ? 'check' : 'fitness_center')}</div><div class="m-htext"></div></div><div class="m-rows">${rows}</div>`;
+    box.dataset.sig = sig;
+    $$('.m-row', box).forEach((row) => {
+      const r = S.menu[Number(row.dataset.i)];
+      mountClip($('.m-thumb', row), r.clipUrl, r.name, { autoplay: false, poster: r.posterUrl });
+      if (r.libId) row.addEventListener('click', () => openPlayer(r.libId));
+    });
+  } else {
+    $('.m-ring', box).innerHTML = `${ringSvg(frac)}${ICON(pass ? 'check' : 'fitness_center')}`;
+  }
+  $('.m-htext', box).innerHTML = head;
+  tick();
+}
+function renderCta() {
+  const brk = $('#ctaBreak');
+  const wo = $('#ctaWorkout');
+  brk.hidden = $('#breakNowBtn').hidden;
+  brk.disabled = $('#breakNowBtn').disabled;
+  wo.disabled = $('#workoutBtn').disabled;
+  wo.classList.toggle('primary', brk.hidden); // nothing owed today: 完整訓練 is the one primary
+}
+
+// ---------- 記錄 on a phone: this week + totals (web build) ----------
+function renderWeek() {
+  const wk = S.week || [];
+  const names = WD();
+  $('#week').innerHTML = `<div class="panel-head"><h2>${esc(t('thisWeek'))}</h2></div><div class="wk-row">${wk.map((x) => {
+    const [, , dd] = x.date.split('-').map(Number);
+    return `<div class="wk ${x.status} ${x.today ? 'today' : ''}"><span class="wk-d">${names[parseKey(x.date).wd]}</span><span class="wk-n">${dd}</span></div>`;
+  }).join('')}</div>`;
+  const tot = S.totals || { passed: 0, sets: 0, reps: 0, best: {} };
+  const cell = (v, k) => `<div class="tot"><span class="tot-v">${esc(nf(v))}</span><span class="tot-k">${esc(t(k))}</span></div>`;
+  // best sets of the day trained today (rest / off: the next training day), not a wall of every move
+  const bestDay = ['d1', 'd2'].includes(S.day.planDay) ? S.day.planDay : S.nextTraining && S.nextTraining.planDay;
+  const best = S.library.filter((m) => m.day === bestDay && tot.best[m.id] > 0);
+  $('#totals').innerHTML = `<div class="tot-row">${cell(tot.passed, 'daysPassed')}${cell(tot.sets, 'totalSets')}${cell(tot.reps, 'totalReps')}</div>${best.length
+    ? `<div class="best"><h3>${esc(t('bestSet'))}</h3><div class="best-grid">${best.map((m) => `<div class="best-i"><span class="best-n">${esc(m.name)}</span><span class="best-v">${esc(t('repsList', { r: tot.best[m.id] }))}</span></div>`).join('')}</div></div>` : ''}`;
+}
+
+function webInit() {
+  const menu = document.createElement('div');
+  menu.id = 'todayMenu';
+  menu.className = 'panel today-menu';
+  $('#hero').before(menu);
+  // the action bar sits between the page and the tab bar (body is a reversed column on a phone)
+  const cta = document.createElement('div');
+  cta.id = 'cta';
+  cta.innerHTML = `<button class="btn" id="ctaWorkout">${ICON('fitness_center')}<span data-i18n="fullWorkout"></span></button><button class="btn primary" id="ctaBreak">${ICON('play_arrow', 'fill')}<span data-i18n="breakNow"></span></button>`;
+  $('#side').after(cta);
+  $('#ctaBreak').addEventListener('click', () => window.bf.breakNow());
+  $('#ctaWorkout').addEventListener('click', openWorkout);
+  const week = document.createElement('section');
+  week.id = 'week';
+  const totals = document.createElement('section');
+  totals.id = 'totals';
+  totals.className = 'panel';
+  $('#tab-history .streak-row').after(week, totals);
+  I18N.apply(document, window.LANG);
 }
 
 function renderHero() {
@@ -274,6 +385,7 @@ function renderHistory() {
     stat(t('longest'), days(st.longestStreak)),
     stat(t('monthShort', { m: Number(viewMonth.slice(5)), month: I18N.monthName(window.LANG, viewMonth) }), t('setsN', { n: mSets })),
   ].join('');
+  if (WEB) renderWeek();
   renderCalendar();
   renderChart();
   loadDetail();
@@ -444,6 +556,7 @@ function renderSettings() {
   setVal($('#sDemo'), s.demoSec);
   rangeFill($('#sDemo'));
   $('#sDemoVal').textContent = t('secs', { n: s.demoSec });
+  $('#sSound').classList.toggle('on', s.sound);
   $('#sNotify').classList.toggle('on', s.notifyEmptySlots);
   $('#sLaunch').classList.toggle('on', s.autoLaunch);
 
@@ -533,6 +646,7 @@ function bindSettings() {
   // 休息顯示 (desktop only; the web build hides the row): settings page and the 完整訓練 sheet share it
   $$('#sView button, #woView button').forEach((b) => b.addEventListener('click', () => save({ breakView: b.dataset.v }).then(() => { viewSeg('#sView'); viewSeg('#woView'); })));
   $('#sShowDemo').addEventListener('click', () => save({ showDemo: !S.settings.showDemo }).then(renderSettings));
+  $('#sSound').addEventListener('click', () => save({ sound: !S.settings.sound }).then(renderSettings));
   $('#sNotify').addEventListener('click', () => save({ notifyEmptySlots: !S.settings.notifyEmptySlots }));
   $('#sLaunch').addEventListener('click', () => save({ autoLaunch: !S.settings.autoLaunch }));
   $('#testBreakBtn').addEventListener('click', () => window.bf.testBreak());
@@ -631,6 +745,7 @@ async function startWorkout() {
 // ---------- tabs / chrome ----------
 function showTab(name) {
   tab = name;
+  document.body.dataset.tab = name;
   syncUrl();
   $$('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   $$('.tab').forEach((t) => { t.hidden = t.id !== `tab-${name}`; });
@@ -650,6 +765,8 @@ function tick() {
   if (!S) return;
   const el = $('#nextIn');
   if (el && S.upNext) el.textContent = untilText((Date.parse(S.upNext.at) - vnow().getTime()) / 1000);
+  const mi = $('#menuIn');
+  if (mi && S.upNext) mi.textContent = untilText((Date.parse(S.upNext.at) - vnow().getTime()) / 1000);
 }
 
 $$('.nav-item').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
@@ -685,6 +802,8 @@ function shiftMonth(d) {
 }
 
 bindSettings();
+document.body.dataset.tab = tab;
+if (WEB) { webInit(); PHONE.addEventListener('change', () => { if (S) renderToday(); }); }
 new ResizeObserver(() => {
   const w = Math.round($('#chart').clientWidth);
   if (S && w && w !== chartW) { chartW = w; renderChart(); }
@@ -728,8 +847,9 @@ window.__test = {
     realS = realS || S;
     const r = realS;
     S = kind === 'rest'
-      ? { ...r, day: { ...r.day, planDay: 'rest', status: 'rest' }, dayTitle: null, slotsView: [], total: 0, done: 0, upNext: null, canBreakNow: false }
+      ? { ...r, day: { ...r.day, planDay: 'rest', status: 'rest' }, dayTitle: null, slotsView: [], total: 0, done: 0, upNext: null, canBreakNow: false, menu: [] }
       : { ...r, day: { ...r.day, status: kind === 'done' ? 'pass' : 'fail' }, done: kind === 'done' ? r.total : r.done, upNext: null, canBreakNow: false,
+        menu: (r.menu || []).map((m) => (kind === 'done' ? { ...m, done: m.target } : m)),
         slotsView: r.slotsView.map((x) => ({ ...x, status: x.status === 'pending' ? (kind === 'done' ? 'empty' : 'missed') : x.status })) };
     renderToday();
     return true;

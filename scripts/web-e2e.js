@@ -7,20 +7,38 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { lintSource, TOKENS, GROUPS, ROLES } = require('../src/main/layout-lint');
+const plan = require('../plan.json');
+const Dy = require('../src/core/day');
+const Tm = require('../src/core/time');
+const { normalizeSettings } = require('../src/core/settings');
 
 const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'web-dist');
 const OUT = path.join(ROOT, 'selftest-out', 'web');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp4': 'video/mp4', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+const TYPES = { '.webmanifest': 'application/manifest+json', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp4': 'video/mp4', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 
 const results = [];
 const check = (name, ok, info) => { results.push({ name, ok: !!ok, ...(info === undefined ? {} : { info }) }); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// The owner works on this machine while tests run: a test window must never become visible, take
+// focus or make a sound. (A real click in the page calls requestFullscreen, which would SHOW a hidden window.)
+function quiet(win) {
+  win.setFullScreenable(false);
+  win.webContents.setAudioMuted(true);
+  win.on('show', () => win.hide());
+  win.webContents.on('enter-html-full-screen', () => { win.setFullScreen(false); win.hide(); });
+  const off = () => win.webContents.mainFrame.framesInSubtree.forEach((f) => f.executeJavaScript('Element.prototype.requestFullscreen = function () { top.__fsAsked = this.tagName; return Promise.resolve(); }; navigator.vibrate = () => false; void 0').catch(() => {}));
+  win.webContents.on('dom-ready', off);
+  win.webContents.on('did-frame-finish-load', off);
+  return win;
+}
+
 function serve() {
   const bad = [];
   const srv = http.createServer((req, res) => {
     const u = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (u.startsWith('/breakfit/api/')) { res.writeHead(404).end(); return; } // the self-hosted probe: a static host has no API
     if (!u.startsWith('/breakfit/')) { bad.push(u); res.writeHead(404).end(); return; }
     let f = path.join(DIST, u.slice('/breakfit/'.length));
     if (u.endsWith('/')) f = path.join(f, 'index.html');
@@ -45,10 +63,11 @@ async function main() {
   const { srv, bad, port } = await serve();
   const base = `http://127.0.0.1:${port}/breakfit/`;
   const errors = [];
-  const win = new BrowserWindow({
+  const win = quiet(new BrowserWindow({
+    focusable: false, skipTaskbar: true,
     show: false, useContentSize: true, width: 1366, height: 768, paintWhenInitiallyHidden: true,
     webPreferences: { partition: `bfweb-${Date.now()}`, backgroundThrottling: false, offscreen: false },
-  });
+  }));
   win.webContents.on('console-message', (e) => { if (e.level === 'error' || e.level === 3) errors.push(e.message); });
   const js = (code) => win.webContents.executeJavaScript(code);
   const until = async (expr, ms = 8000) => {
@@ -111,7 +130,7 @@ async function main() {
   win.webContents.sendInputEvent({ type: 'mouseUp', x: Math.round(r.x), y: Math.round(r.y), button: 'left', clickCount: 1 });
   await sleep(600);
   check('start click advanced phase', (await js(frame('w.__test.phase()'))) !== 'intro', await js(frame('w.__test.phase()')));
-  check('fullscreen on Start click', await until('document.fullscreenElement === document.querySelector(".bf-window")', 2000));
+  check('fullscreen asked for on Start click (quiet() stubs the real thing)', await until("window.__fsAsked === 'IFRAME'", 2000));
   for (const k of ['demo', 'work', 'rest']) {
     const ok = await js(frame(`w.__test.show('${k}')`));
     if (ok) await shot(`desktop-break-${k}`);
@@ -122,36 +141,113 @@ async function main() {
   check('page usable again', await js("document.querySelector('#content').inert === false"));
   await js('document.fullscreenElement && document.exitFullscreen()');
 
-  // phone 390×844
-  await js("document.querySelector('#sTheme [data-t=dark]').click()");
-  await size(390, 844);
-  await js('__test.tab("today")');
-  await shot('phone-today');
-  await js('__test.tab("history")');
-  await shot('phone-history');
-  await js('__test.tab("settings")');
-  await shot('phone-settings');
-  // layout lint (DESIGN.md §10) at phone widths, both languages, top and bottom of every tab
+  // ---------- phone (DESIGN.md §5 phone, §4 web overlay) ----------
+  for (const f of fs.readdirSync(OUT)) if (/^phone-/.test(f)) fs.unlinkSync(path.join(OUT, f)); // no stale shots
+  check('pwa: manifest linked (standalone, 4 icons)', await js("fetch(document.querySelector('link[rel=manifest]').href).then((r) => r.json()).then((m) => m.display === 'standalone' && m.icons.length >= 4 && m.icons.every((i) => !i.src.startsWith('/')))"));
+  check('pwa: service worker active (localhost)', await js("Promise.race([navigator.serviceWorker.ready.then((r) => !!r.active), new Promise((r) => setTimeout(() => r(false), 8000))])"));
+  check('pwa: icons served', await js("Promise.all(['assets/icon/icon-192.png', 'assets/icon/icon-maskable-512.png', 'assets/icon/apple-touch-icon.png'].map((p) => fetch(p).then((r) => r.ok))).then((a) => a.every(Boolean))"));
+  // 提示音: a switch in 設定 (both hosts), saved as settings.sound
+  await js("__test.tab('settings'); document.querySelector('#sSound').click()");
+  check('sound switch saves false', await until("bf.getState().then((s) => s.settings.sound === false && !document.querySelector('#sSound').classList.contains('on'))", 3000));
+  await js("document.querySelector('#sSound').click()");
+  check('sound switch saves true', await until("bf.getState().then((s) => s.settings.sound === true && document.querySelector('#sSound').classList.contains('on'))", 3000));
+
+  // Seed: today = 第 1 天 with breaks still ahead and 2 sets done, plus two weeks of records with
+  // reps, so the menu, the week strip and the totals show real numbers.
+  const seedMin = await js('bf.getState().then((s) => { const d = new Date(s.now); return d.getHours() * 60 + d.getMinutes(); })');
+  const hmOf = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  await js(`bf.saveSettings({ theme: 'dark', lang: 'zh', start: '${hmOf(Math.max(0, Math.min(seedMin - 1, 23 * 60 + 57)))}', end: '23:59', interval: 30 }).then(() => bf.setCycleToday(0)).then(() => true)`);
+  await js('bf.breakNow()');
+  if (await until(frame('w.__test && w.__test.ready()'))) {
+    await js(frame("w.bf.payload().then((p) => { const u = p.items.find((i) => i.type === 'reps'); return u && w.bf.setDone(u.unitId, 12).then(() => w.bf.setDone(u.unitId, 10)); })"));
+    await js(frame("w.bf.end('abort')"));
+    await until('!document.querySelector(".bf-window")');
+  }
+  const DATA_KEY = 'breakfit:/userData/data.json';
+  const raw = JSON.parse(await js(`localStorage.getItem(${JSON.stringify(DATA_KEY)})`));
+  const today = await js('bf.getState().then((s) => s.today)');
+  for (let k = 1; k <= 13; k++) {
+    const key = Tm.addDays(today, -k);
+    const d = Dy.createDay(key, normalizeSettings(raw.settings), plan);
+    d.units.forEach((u, i) => {
+      const n = k % 5 === 2 ? Math.floor(u.targetSets / 2) : u.targetSets; // every 5th day falls short
+      for (let s = 0; s < n; s++) Dy.recordSet(d, u.id, 8 + ((k + i + s) % 8));
+    });
+    d.slots.forEach((s) => { s.status = 'done'; });
+    raw.days[key] = d;
+  }
+  await js(`localStorage.setItem(${JSON.stringify(DATA_KEY)}, ${JSON.stringify(JSON.stringify(raw))}); location.reload(); true`);
+  await sleep(500);
+  check('seeded: today is 第 1 天 with a break ahead', await until("window.__test && window.__test.ready() && bf.getState().then((s) => s.day.planDay === 'd1' && !!s.upNext && s.done === 2 && s.menu.length === s.day.units.length)", 10000));
+  const tot = await js('bf.getState().then((s) => ({ passed: s.totals.passed, sets: s.totals.sets, reps: s.totals.reps, best: Object.keys(s.totals.best).length, week: s.week.length }))');
+  check('seeded: totals + week', tot.passed >= 3 && tot.reps > 0 && tot.best > 0 && tot.week === 7, tot);
+
+  // every phone size × theme × language: 今天 / 記錄 / 設定 (top + bottom), the rest-day and
+  // day-complete 今天, and the break's intro / work / rest — layout lint (DESIGN.md §10) + PNGs
+  const settle = () => js('document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))))');
+  const mainLint = () => js(`${lintSource}(${JSON.stringify({ kind: 'main', tokens: TOKENS, groups: GROUPS, roles: ROLES })})`);
+  const overlayFrame = () => win.webContents.mainFrame.framesInSubtree.find((f) => /overlay\.html/.test(f.url));
   const phone = [];
-  for (const [pw, ph] of [[390, 844], [360, 740]]) {
+  const phoneChecks = { keycaps: [], menu: [], cta: [], clip: [] };
+  const SIZES = [[390, 844], [360, 740], [430, 932], [844, 390]];
+  for (const [pw, ph] of SIZES) {
     await size(pw, ph);
-    for (const lang of ['zh', 'en']) {
-      await js(`bf.saveSettings({ lang: '${lang}' }).then(() => true)`);
-      await until(`document.documentElement.lang.startsWith('${lang}')`);
-      for (const tab of ['today', 'history', 'settings']) {
-        for (const y of [0, 100000]) {
-          await js(`__test.tab('${tab}'); __test.scroll(${y})`);
-          await js('document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))))');
-          await sleep(150);
-          const res = await js(`${lintSource}(${JSON.stringify({ kind: 'main', tokens: TOKENS, groups: GROUPS, roles: ROLES })})`);
-          for (const i of res.issues) phone.push(`${lang} ${tab}${y ? '-bottom' : ''} ${pw}: ${i.rule} ${i.sel} ${i.msg}`);
+    const tag = `${pw}x${ph}`;
+    for (const theme of ['dark', 'light']) {
+      await js(`bf.saveSettings({ theme: '${theme}' }).then(() => true)`);
+      await until(`document.documentElement.dataset.theme === '${theme}'`);
+      for (const lang of ['zh', 'en']) {
+        await js(`bf.saveSettings({ lang: '${lang}' }).then(() => true)`);
+        await until(`document.documentElement.lang.startsWith('${lang}')`);
+        const at = `${tag} ${theme} ${lang}`;
+        for (const tab of ['today', 'history', 'settings']) {
+          for (const y of [0, 100000]) {
+            await js(`__test.tab('${tab}'); __test.scroll(${y})`);
+            await settle();
+            await sleep(150);
+            const res = await mainLint();
+            for (const i of res.issues) phone.push(`${at} ${tab}${y ? '-bottom' : ''}: ${i.rule} ${i.sel} "${i.text}" ${i.msg}`);
+            if (!y) await shot(`phone-${tag}-${theme}-${lang}-${tab}`);
+          }
         }
+        await js("__test.tab('today'); __test.scroll(0)");
+        phoneChecks.menu.push(await js("getComputedStyle(document.querySelector('#todayMenu')).display !== 'none' && getComputedStyle(document.querySelector('#hero')).display === 'none' && document.querySelectorAll('#todayMenu .m-row').length > 0") || at);
+        if (pw <= 600) phoneChecks.cta.push(await js("(() => { const b = document.querySelector('#ctaBreak').getBoundingClientRect(); const s = document.querySelector('#side').getBoundingClientRect(); return b.height >= 44 && b.bottom <= s.top + 1 && b.bottom > innerHeight - 160; })()") || at);
+        for (const kind of ['rest', 'done']) {
+          await js(`__test.hero('${kind}')`);
+          await settle();
+          const res = await mainLint();
+          for (const i of res.issues) phone.push(`${at} today-${kind}: ${i.rule} ${i.sel} "${i.text}" ${i.msg}`);
+          await shot(`phone-${tag}-${theme}-${lang}-today-${kind}`);
+        }
+        await js('__test.hero(null)');
+        // the break (a test break: same screens, nothing recorded)
+        await js('bf.testBreak()');
+        if (!(await until(frame('w.__test && w.__test.ready()')))) { phone.push(`${at} break: overlay did not open`); continue; }
+        for (const k of ['intro', 'work', 'rest']) {
+          await js(frame(`w.__test.show('${k}')`));
+          await sleep(k === 'intro' ? 1200 : 200); // intro = the freshly opened frame's first paint
+          const f = overlayFrame();
+          const res = f ? await f.executeJavaScript(`document.fonts.ready.then(() => (${lintSource})(${JSON.stringify({ kind: 'overlay', tokens: TOKENS, groups: GROUPS, roles: ROLES })}))`) : { issues: [{ rule: '-', sel: '-', text: '', msg: 'no overlay frame' }] };
+          for (const i of res.issues) phone.push(`${at} break-${k}: ${i.rule} ${i.sel} "${i.text}" ${i.msg}`);
+          if (k === 'intro') {
+            phoneChecks.keycaps.push(await js(frame("[...w.document.querySelectorAll('kbd')].every((x) => !x.offsetParent)")) || at);
+            // portrait: the clip spans the width at the top; landscape: the clip is left of the panel
+            phoneChecks.clip.push(await js(frame(`(() => { const c = w.document.querySelector('#clipMain').getBoundingClientRect(); const p = w.document.querySelector('#panel').getBoundingClientRect();
+              return ${pw > ph} ? c.right <= p.left + 1 && c.width > 300 : Math.abs(c.width - w.innerWidth) < 1 && c.top < 60 && p.top >= c.bottom - 1; })()`)) || at);
+          }
+          await shot(`phone-${tag}-${theme}-${lang}-break-${k}`);
+        }
+        await js(frame("w.bf.end('abort')"));
+        await until('!document.querySelector(".bf-window")');
       }
     }
   }
-  check('phone layout lint 0 (390, 360 × 繁中, English)', phone.length === 0, phone.slice(0, 40));
-  await js("bf.saveSettings({ lang: 'zh' }).then(() => true)");
+  check(`phone layout lint 0 (${SIZES.map((s) => s.join('×')).join(', ')} × dark, light × 繁中, English)`, phone.length === 0, phone.slice(0, 60));
+  for (const [k, v] of Object.entries(phoneChecks)) check(`phone: ${k}`, v.every((x) => x === true), v.filter((x) => x !== true));
+  await js("bf.saveSettings({ lang: 'zh', theme: 'dark' }).then(() => true)");
   await size(390, 844);
+  await js("__test.tab('today'); __test.scroll(0)");
   const pause = await js("!!document.querySelector('.bf-dock .nav-item')");
   if (pause) {
     await js("document.querySelector('.bf-dock .nav-item').click()");
@@ -164,6 +260,7 @@ async function main() {
   await js("document.querySelector('#testBreakBtn').click()");
   await until(frame('w.__test && w.__test.ready()'));
   check('web ignores breakView (pip saved → full in-page break, no view buttons)', await js(frame("w.document.documentElement.dataset.view === 'full' && [...w.document.querySelectorAll('.vbtn, #minBtn')].every((b) => !b.offsetParent)")));
+  await sleep(1200); // the freshly opened frame's first paint
   await shot('phone-break-intro');
   for (const k of ['work', 'rest']) { await js(frame(`w.__test.show('${k}')`)); await shot(`phone-break-${k}`); }
   await js(frame("w.bf.end('abort')"));

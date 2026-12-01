@@ -1,0 +1,20 @@
+# 在 Synology NAS(Container Manager → 專案)或任何有 Docker 的機器上跑 BreakFit 網頁版。
+# 容器啟動時從 GitHub 抓最新程式並建置;訓練記錄存在旁邊的 data 資料夾(要先建好這個資料夾)。
+# 重啟容器 = 更新到最新版。
+#   GOOGLE_CLIENT_ID  Google OAuth 用戶端 ID(網頁應用程式;「已授權的 JavaScript 來源」填你的網址)。
+#                     有填:要 Google 登入,每個帳號各自一份記錄。沒填:不用登入,所有人共用一份。
+#   BREAKFIT_ALLOW    允許登入的 Gmail,逗號分隔;留空 = 任何 Google 帳號都能用
+services:
+  breakfit:
+    image: node:22-alpine
+    command: sh -c "rm -rf /app && mkdir -p /app && wget -qO- https://github.com/chi2tseng/breakfit/archive/refs/heads/main.tar.gz | tar xz -C /app --strip-components=1 && cd /app && npm install --omit=dev --ignore-scripts --no-audit --no-fund && node scripts/build-web.js && node server.mjs"
+    environment:
+      PORT: 8790
+      BREAKFIT_DATA: /data
+      GOOGLE_CLIENT_ID: ""
+      BREAKFIT_ALLOW: ""
+    volumes:
+      - ./data:/data
+    ports:
+      - "8790:8790"
+    restart: unless-stopped

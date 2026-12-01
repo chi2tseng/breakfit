@@ -13,6 +13,7 @@ const D = require('../core/day');
 const C = require('../core/cycle');
 const S = require('../core/stats');
 const PK = require('../core/pick');
+const TOT = require('../core/totals');
 const { normalizeSettings } = require('../core/settings');
 const { computeSlots } = require('../core/slots');
 const W = require('../core/overlay-window');
@@ -284,6 +285,7 @@ function createController({ clock, selftest = false, fast = false }) {
       items,
       demoSec: data.settings.demoSec,
       showDemo: data.settings.showDemo,
+      sound: data.settings.sound,
       setRestSec: plan.setRestSec,
       roundRestSec: plan.days.d3.roundRestSec || 180,
       todayDone: D.doneSets(day),
@@ -371,6 +373,7 @@ function createController({ clock, selftest = false, fast = false }) {
       items: units.map((u) => toItem(u, false, lang())),
       demoSec: data.settings.demoSec,
       showDemo: data.settings.showDemo,
+      sound: data.settings.sound,
       setRestSec: plan.setRestSec,
       roundRestSec: plan.days.d3.roundRestSec || 180,
       // today's progress when the session counts toward today; the session's own sets for an extra one
@@ -833,9 +836,22 @@ function createController({ clock, selftest = false, fast = false }) {
       settings: data.settings,
       plan: lp,
       library: library(lang(), day.planDay),
+      // web phone (DESIGN.md §5): today's menu as rows, the 記錄 totals and this week's strip
+      ...(WEB ? { menu: day.units.map((u) => menuRow(u)), totals: TOT.workoutTotals(data.days, key), week: TOT.weekStrip(history, key) } : {}),
       loginItem: selftest ? false : app.getLoginItemSettings().openAtLogin,
       selftest,
       fast,
+    };
+  }
+
+  // One row of today's menu: the unit's localized item (clip, target) plus its done / target sets.
+  function menuRow(u) {
+    const it = toItem(u, false, lang());
+    const mv = it.type === 'reps' ? it : it.moves[0] || {};
+    const libId = it.type === 'reps' ? u.id : it.type === 'circuit' ? mv.id : mv.id ? `stretch_${mv.id}` : null;
+    return {
+      id: u.id, type: it.type, name: it.name, done: Math.min(u.doneSets, u.targetSets), target: u.targetSets,
+      item: it, libId, clipUrl: mv.clipUrl || null, posterUrl: mv.posterUrl || null,
     };
   }
 
